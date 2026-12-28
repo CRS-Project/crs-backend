@@ -129,6 +129,14 @@ func (s *commentService) Reply(ctx context.Context, req dto.CommentRequest) (dto
 	}
 
 	if req.IsCloseOutComment {
+		if user.Role != entity.RoleReviewer && user.Role != entity.RoleSuperAdmin {
+			return dto.CommentResponse{}, myerror.New("you dont have permission to set comment status", http.StatusUnauthorized)
+		}
+
+		if user.PackageID != nil && commentReplied.UserID != user.ID {
+			return dto.CommentResponse{}, myerror.New("you dont have permission in this comment", http.StatusUnauthorized)
+		}
+
 		cs := entity.CommentStatusReject
 		commentReplied.Status = &cs
 		if err = s.commentRepository.Update(ctx, nil, commentReplied); err != nil {
@@ -289,6 +297,15 @@ func (s *commentService) GetAllByReplyId(ctx context.Context, userId, discipline
 		return nil, meta.Meta{}, err
 	}
 
+	parentComment, err := s.commentRepository.GetByID(ctx, nil, replyId)
+	if err != nil {
+		return nil, meta.Meta{}, err
+	}
+
+	if parentComment.DisciplineListDocumentID.String() != disciplineListDocumentId {
+		return nil, meta.Meta{}, myerror.New("comment does not belong to this discipline list document", http.StatusUnauthorized)
+	}
+
 	comments, metaRes, err := s.commentRepository.GetAllByReplyID(ctx, nil, replyId, metaReq, "User")
 	if err != nil {
 		return nil, meta.Meta{}, err
@@ -314,7 +331,7 @@ func (s *commentService) GetAllByReplyId(ctx context.Context, userId, discipline
 }
 
 func (s *commentService) Update(ctx context.Context, req dto.UpdateCommentRequest) error {
-	_, user, err := s.checkPackagePermission(ctx, req.DisciplineListDocumentId, req.UserId)
+	disciplineListDocument, user, err := s.checkPackagePermission(ctx, req.DisciplineListDocumentId, req.UserId)
 	if err != nil {
 		return err
 	}
@@ -322,6 +339,10 @@ func (s *commentService) Update(ctx context.Context, req dto.UpdateCommentReques
 	comment, err := s.commentRepository.GetByID(ctx, nil, req.ID)
 	if err != nil {
 		return err
+	}
+
+	if comment.DisciplineListDocumentID != disciplineListDocument.ID {
+		return myerror.New("comment does not belong to this discipline list document", http.StatusUnauthorized)
 	}
 
 	if user.PackageID != nil && comment.UserID != user.ID {
@@ -362,7 +383,7 @@ func (s *commentService) Update(ctx context.Context, req dto.UpdateCommentReques
 }
 
 func (s *commentService) Delete(ctx context.Context, userId, disciplineListDocumentId, commentId string) error {
-	_, user, err := s.checkPackagePermission(ctx, disciplineListDocumentId, userId)
+	disciplineListDocument, user, err := s.checkPackagePermission(ctx, disciplineListDocumentId, userId)
 	if err != nil {
 		return err
 	}
@@ -370,6 +391,10 @@ func (s *commentService) Delete(ctx context.Context, userId, disciplineListDocum
 	comment, err := s.commentRepository.GetByID(ctx, nil, commentId)
 	if err != nil {
 		return err
+	}
+
+	if comment.DisciplineListDocumentID != disciplineListDocument.ID {
+		return myerror.New("comment does not belong to this discipline list document", http.StatusUnauthorized)
 	}
 
 	if user.PackageID != nil && comment.UserID != user.ID {

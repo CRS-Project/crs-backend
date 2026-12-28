@@ -42,8 +42,15 @@ func (f *fakeUserRepository) Create(ctx context.Context, tx *gorm.DB, user entit
 	return user, nil
 }
 
-func (f *fakeUserRepository) GetAll(ctx context.Context, tx *gorm.DB, metaReq meta.Meta, preloads ...string) ([]entity.User, meta.Meta, error) {
-	return nil, metaReq, nil
+func (f *fakeUserRepository) GetAll(ctx context.Context, tx *gorm.DB, packageId string, metaReq meta.Meta, preloads ...string) ([]entity.User, meta.Meta, error) {
+	var users []entity.User
+	for _, user := range f.byID {
+		if packageId != "" && (user.PackageID == nil || user.PackageID.String() != packageId) {
+			continue
+		}
+		users = append(users, user)
+	}
+	return users, metaReq, nil
 }
 
 func (f *fakeUserRepository) GetById(ctx context.Context, tx *gorm.DB, userId string, preloads ...string) (entity.User, error) {
@@ -61,7 +68,7 @@ func (f *fakeUserRepository) GetByEmail(ctx context.Context, tx *gorm.DB, email 
 			return user, nil
 		}
 	}
-	return entity.User{}, errors.New("user not found")
+	return entity.User{}, gorm.ErrRecordNotFound
 }
 
 func (f *fakeUserRepository) GetContractorByPackage(ctx context.Context, tx *gorm.DB, packageId string, preloads ...string) (entity.User, error) {
@@ -464,4 +471,28 @@ func (f *fakeDisciplineListDocumentConsolidatorRepository) DeleteByDisciplineGro
 
 func (f *fakeDisciplineListDocumentConsolidatorRepository) DeleteBulk(ctx context.Context, tx *gorm.DB, disciplineListDocumentConcolidatorIDs []string) error {
 	return nil
+}
+
+type fakeStatisticRepository struct {
+	lastPackageID string
+}
+
+func (f *fakeStatisticRepository) GetAOCAndCommentChart(ctx context.Context, tx *gorm.DB, packageId string) ([]dto.StatisticAOCAndCommentChart, error) {
+	f.lastPackageID = packageId
+	return []dto.StatisticAOCAndCommentChart{}, nil
+}
+
+func (f *fakeStatisticRepository) GetCommentCard(ctx context.Context, tx *gorm.DB, packageId string) (dto.StatisticAOCAndCommentCard, error) {
+	f.lastPackageID = packageId
+	return dto.StatisticAOCAndCommentCard{}, nil
+}
+
+func (f *fakeStatisticRepository) GetCommentUserChart(ctx context.Context, tx *gorm.DB, packageId string) ([]dto.StatisticCommentUsersChart, error) {
+	f.lastPackageID = packageId
+	return []dto.StatisticCommentUsersChart{}, nil
+}
+
+func (f *fakeStatisticRepository) GetCommentUserData(ctx context.Context, tx *gorm.DB, packageId string, metaReq meta.Meta) ([]dto.StatisticCommentUsersData, meta.Meta, error) {
+	f.lastPackageID = packageId
+	return []dto.StatisticCommentUsersData{}, metaReq, nil
 }

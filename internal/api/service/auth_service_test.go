@@ -33,6 +33,39 @@ func newTestAuthUser(t *testing.T, password string) entity.User {
 	}
 }
 
+// TestForgetPasswordDoesNotLeakWhetherEmailExists covers the fix for the
+// email-enumeration gap found during the rate-limiting/CORS/error-leakage
+// audit: an unknown email and an unverified-but-registered email used to
+// return distinguishable errors ("record not found" vs "user not
+// verified"), letting a caller enumerate which emails are registered. Both
+// cases must now return nil, same as a successful request, without ever
+// calling the mail service.
+func TestForgetPasswordDoesNotLeakWhetherEmailExists(t *testing.T) {
+	verifiedUser := newTestAuthUser(t, "OldPass123!")
+
+	unverifiedUser := newTestAuthUser(t, "OldPass123!")
+	unverifiedUser.ID = uuid.New()
+	unverifiedUser.Email = "unverified@example.com"
+	unverifiedUser.IsVerified = false
+
+	repo := newFakeUserRepository(verifiedUser, unverifiedUser)
+	service := &authService{userRepository: repo}
+
+	t.Run("unknown email returns nil, not a distinguishable error", func(t *testing.T) {
+		err := service.ForgetPassword(context.Background(), dto.ForgetPasswordRequest{Email: "nobody@example.com"})
+		if err != nil {
+			t.Fatalf("expected nil error for an unknown email, got: %v", err)
+		}
+	})
+
+	t.Run("unverified email returns nil, not a distinguishable error", func(t *testing.T) {
+		err := service.ForgetPassword(context.Background(), dto.ForgetPasswordRequest{Email: unverifiedUser.Email})
+		if err != nil {
+			t.Fatalf("expected nil error for an unverified email, got: %v", err)
+		}
+	})
+}
+
 func TestLoginIssuesAccessTokenWithAccessPurpose(t *testing.T) {
 	t.Setenv("JWT_SECRET", authServiceTestSecret)
 	t.Setenv("JWT_AUDIENCE", "crs-backend-test")

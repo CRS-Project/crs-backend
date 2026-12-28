@@ -22,8 +22,8 @@ type (
 		GetAllByUser(ctx context.Context, userId string) ([]dto.PackageInfo, error)
 		UpdatePackage(ctx context.Context, req dto.UpdatePackageRequest) (dto.PackageInfo, error)
 		DeletePackage(ctx context.Context, id string) error
-		GeneratePDF(ctx context.Context, id string) (*bytes.Buffer, string, error)
-		GenerateExcel(ctx context.Context, id string) (*bytes.Buffer, string, error)
+		GeneratePDF(ctx context.Context, userId, id string) (*bytes.Buffer, string, error)
+		GenerateExcel(ctx context.Context, userId, id string) (*bytes.Buffer, string, error)
 	}
 
 	packageService struct {
@@ -145,7 +145,11 @@ func (s *packageService) DeletePackage(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *packageService) GeneratePDF(ctx context.Context, id string) (*bytes.Buffer, string, error) {
+func (s *packageService) GeneratePDF(ctx context.Context, userId, id string) (*bytes.Buffer, string, error) {
+	if err := s.checkPackageAccess(ctx, userId, id); err != nil {
+		return nil, "", err
+	}
+
 	data, err := s.packageRepository.GetByID(ctx, nil, id, "DisciplineGroups.Package", "DisciplineGroups.DisciplineGroupConsolidators.User", "DisciplineGroups.DisciplineListDocuments.Comments.CommentReplies", "DisciplineGroups.DisciplineListDocuments.Comments.User", "DisciplineGroups.DisciplineListDocuments.Document")
 	if err != nil {
 		return nil, "", err
@@ -170,7 +174,11 @@ func (s *packageService) GeneratePDF(ctx context.Context, id string) (*bytes.Buf
 	return pdfBuffer, filename, nil
 }
 
-func (s *packageService) GenerateExcel(ctx context.Context, id string) (*bytes.Buffer, string, error) {
+func (s *packageService) GenerateExcel(ctx context.Context, userId, id string) (*bytes.Buffer, string, error) {
+	if err := s.checkPackageAccess(ctx, userId, id); err != nil {
+		return nil, "", err
+	}
+
 	data, err := s.packageRepository.GetByID(ctx, nil, id, "DisciplineGroups.Package", "DisciplineGroups.DisciplineGroupConsolidators.User", "DisciplineGroups.DisciplineListDocuments.Comments.CommentReplies", "DisciplineGroups.DisciplineListDocuments.Comments.User", "DisciplineGroups.DisciplineListDocuments.Document")
 	if err != nil {
 		return nil, "", err
@@ -193,4 +201,20 @@ func (s *packageService) GenerateExcel(ctx context.Context, id string) (*bytes.B
 	}
 
 	return excelBuffer, filename, nil
+}
+
+// checkPackageAccess rejects users whose own package differs from the
+// requested package id. A nil PackageID (SUPER ADMIN) has access to all
+// packages.
+func (s *packageService) checkPackageAccess(ctx context.Context, userId, packageId string) error {
+	user, err := s.userRepository.GetById(ctx, nil, userId)
+	if err != nil {
+		return err
+	}
+
+	if user.PackageID != nil && user.PackageID.String() != packageId {
+		return myerror.New("you don't have permission for this package", http.StatusUnauthorized)
+	}
+
+	return nil
 }

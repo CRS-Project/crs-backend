@@ -5,6 +5,7 @@ import (
 
 	"log"
 	"os"
+	"strings"
 
 	"github.com/CRS-Project/crs-backend/db"
 	"github.com/CRS-Project/crs-backend/internal/api/controller"
@@ -25,6 +26,12 @@ type RestConfig struct {
 func NewRest() RestConfig {
 	if err := myjwt.ValidateConfig(); err != nil {
 		log.Fatalf("invalid JWT configuration: %v", err)
+	}
+	if os.Getenv("APP_MODE") == "production" && strings.TrimSpace(os.Getenv("APP_URL")) == "" {
+		log.Println("WARNING: APP_URL is not set in production mode; uploaded-file URLs will be relative and may break if the frontend is on a different origin")
+	}
+	if os.Getenv("APP_MODE") == "production" && strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS")) == "" {
+		log.Println("WARNING: ALLOWED_ORIGINS is not set in production mode; all cross-origin browser requests will be blocked by CORS")
 	}
 	db := db.New()
 	app := gin.Default()

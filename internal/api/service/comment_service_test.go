@@ -8,6 +8,7 @@ import (
 	"github.com/CRS-Project/crs-backend/internal/dto"
 	"github.com/CRS-Project/crs-backend/internal/entity"
 	myerror "github.com/CRS-Project/crs-backend/internal/pkg/error"
+	"github.com/CRS-Project/crs-backend/internal/pkg/meta"
 	"github.com/google/uuid"
 )
 
@@ -122,6 +123,114 @@ func TestCommentReplyRejectsCommentFromDifferentDisciplineListDocument(t *testin
 	})
 }
 
+func TestCommentGetAllByReplyIdRejectsCommentFromDifferentDisciplineListDocument(t *testing.T) {
+	pkgA := newTestPackage("Package A")
+	pkgB := newTestPackage("Package B")
+
+	dldX := entity.DisciplineListDocument{ID: uuid.New(), PackageID: pkgA.ID}
+	dldY := entity.DisciplineListDocument{ID: uuid.New(), PackageID: pkgB.ID}
+
+	commentInDldX := entity.Comment{ID: uuid.New(), DisciplineListDocumentID: dldX.ID}
+	commentInDldY := entity.Comment{ID: uuid.New(), DisciplineListDocumentID: dldY.ID}
+
+	contractorA := newTestUserForPackage(entity.RoleContractor, &pkgA.ID)
+
+	service := &commentService{
+		commentRepository:                newFakeCommentRepository(commentInDldX, commentInDldY),
+		disciplineListDocumentRepository: newFakeDisciplineListDocumentRepository(dldX),
+		userRepository:                   newFakeUserRepository(contractorA),
+	}
+
+	t.Run("fetching replies of a comment from another discipline list document is rejected", func(t *testing.T) {
+		_, _, err := service.GetAllByReplyId(context.Background(), contractorA.ID.String(), dldX.ID.String(), commentInDldY.ID.String(), meta.Meta{})
+		assertUnauthorized(t, err)
+	})
+
+	t.Run("fetching replies of a comment from the same discipline list document succeeds", func(t *testing.T) {
+		_, _, err := service.GetAllByReplyId(context.Background(), contractorA.ID.String(), dldX.ID.String(), commentInDldX.ID.String(), meta.Meta{})
+		if err != nil {
+			t.Fatalf("expected request to succeed, got error: %v", err)
+		}
+	})
+}
+
+func TestCommentReplyCloseOutRequiresReviewerOrSuperAdminOwner(t *testing.T) {
+	pkgA := newTestPackage("Package A")
+
+	document := entity.Document{ID: uuid.New()}
+	dld := entity.DisciplineListDocument{ID: uuid.New(), PackageID: pkgA.ID, Document: &document}
+
+	reviewerOwner := newTestUserForPackage(entity.RoleReviewer, &pkgA.ID)
+	otherReviewer := newTestUserForPackage(entity.RoleReviewer, &pkgA.ID)
+	contractorA := newTestUserForPackage(entity.RoleContractor, &pkgA.ID)
+	superAdmin := newTestUserForPackage(entity.RoleSuperAdmin, nil)
+
+	newService := func() (*commentService, entity.Comment) {
+		parentComment := entity.Comment{
+			ID:                       uuid.New(),
+			DisciplineListDocumentID: dld.ID,
+			UserID:                   reviewerOwner.ID,
+		}
+		return &commentService{
+			commentRepository:                newFakeCommentRepository(parentComment),
+			disciplineListDocumentRepository: newFakeDisciplineListDocumentRepository(dld),
+			userRepository:                   newFakeUserRepository(reviewerOwner, otherReviewer, contractorA, superAdmin),
+		}, parentComment
+	}
+
+	t.Run("contractor cannot close out a comment via reply", func(t *testing.T) {
+		service, parentComment := newService()
+		_, err := service.Reply(context.Background(), dto.CommentRequest{
+			UserId:                   contractorA.ID.String(),
+			DisciplineListDocumentId: dld.ID.String(),
+			ReplyId:                  parentComment.ID.String(),
+			Comment:                  "trying to close out",
+			IsCloseOutComment:        true,
+		})
+		assertUnauthorized(t, err)
+	})
+
+	t.Run("a reviewer who does not own the comment cannot close it out", func(t *testing.T) {
+		service, parentComment := newService()
+		_, err := service.Reply(context.Background(), dto.CommentRequest{
+			UserId:                   otherReviewer.ID.String(),
+			DisciplineListDocumentId: dld.ID.String(),
+			ReplyId:                  parentComment.ID.String(),
+			Comment:                  "trying to close out someone else's comment",
+			IsCloseOutComment:        true,
+		})
+		assertUnauthorized(t, err)
+	})
+
+	t.Run("the owning reviewer can close out their own comment", func(t *testing.T) {
+		service, parentComment := newService()
+		_, err := service.Reply(context.Background(), dto.CommentRequest{
+			UserId:                   reviewerOwner.ID.String(),
+			DisciplineListDocumentId: dld.ID.String(),
+			ReplyId:                  parentComment.ID.String(),
+			Comment:                  "closing out my own comment",
+			IsCloseOutComment:        true,
+		})
+		if err != nil {
+			t.Fatalf("expected the owning reviewer to close out the comment, got error: %v", err)
+		}
+	})
+
+	t.Run("super admin can close out a comment they do not own", func(t *testing.T) {
+		service, parentComment := newService()
+		_, err := service.Reply(context.Background(), dto.CommentRequest{
+			UserId:                   superAdmin.ID.String(),
+			DisciplineListDocumentId: dld.ID.String(),
+			ReplyId:                  parentComment.ID.String(),
+			Comment:                  "admin closing out",
+			IsCloseOutComment:        true,
+		})
+		if err != nil {
+			t.Fatalf("expected super admin to close out the comment, got error: %v", err)
+		}
+	})
+}
+
 func statusPtr(s string) *string { return &s }
 
 func TestCommentUpdateStatusRequiresReviewerOrSuperAdminRoleAndValidEnum(t *testing.T) {
@@ -200,5 +309,79 @@ func TestCommentUpdateStatusRequiresReviewerOrSuperAdminRoleAndValidEnum(t *test
 			Status:                   statusPtr("ACCEPTED"),
 		})
 		assertUnauthorized(t, err)
+	})
+}
+
+func TestCommentUpdateRejectsCommentFromDifferentDisciplineListDocument(t *testing.T) {
+	pkgA := newTestPackage("Package A")
+
+	dldX := entity.DisciplineListDocument{ID: uuid.New(), PackageID: pkgA.ID}
+	dldY := entity.DisciplineListDocument{ID: uuid.New(), PackageID: pkgA.ID}
+
+	reviewerOwner := newTestUserForPackage(entity.RoleReviewer, &pkgA.ID)
+
+	commentInDldY := entity.Comment{ID: uuid.New(), DisciplineListDocumentID: dldY.ID, UserID: reviewerOwner.ID}
+	commentInDldX := entity.Comment{ID: uuid.New(), DisciplineListDocumentID: dldX.ID, UserID: reviewerOwner.ID}
+
+	newService := func() *commentService {
+		return &commentService{
+			commentRepository:                newFakeCommentRepository(commentInDldX, commentInDldY),
+			disciplineListDocumentRepository: newFakeDisciplineListDocumentRepository(dldX),
+			userRepository:                   newFakeUserRepository(reviewerOwner),
+		}
+	}
+
+	t.Run("updating a comment from another discipline list document is rejected even if the user owns it", func(t *testing.T) {
+		err := newService().Update(context.Background(), dto.UpdateCommentRequest{
+			ID:                       commentInDldY.ID.String(),
+			UserId:                   reviewerOwner.ID.String(),
+			DisciplineListDocumentId: dldX.ID.String(),
+			Comment:                  "trying to edit a comment from another discipline list document",
+		})
+		assertUnauthorized(t, err)
+	})
+
+	t.Run("updating a comment from the same discipline list document succeeds", func(t *testing.T) {
+		err := newService().Update(context.Background(), dto.UpdateCommentRequest{
+			ID:                       commentInDldX.ID.String(),
+			UserId:                   reviewerOwner.ID.String(),
+			DisciplineListDocumentId: dldX.ID.String(),
+			Comment:                  "legitimate edit",
+		})
+		if err != nil {
+			t.Fatalf("expected update to succeed, got error: %v", err)
+		}
+	})
+}
+
+func TestCommentDeleteRejectsCommentFromDifferentDisciplineListDocument(t *testing.T) {
+	pkgA := newTestPackage("Package A")
+
+	dldX := entity.DisciplineListDocument{ID: uuid.New(), PackageID: pkgA.ID}
+	dldY := entity.DisciplineListDocument{ID: uuid.New(), PackageID: pkgA.ID}
+
+	reviewerOwner := newTestUserForPackage(entity.RoleReviewer, &pkgA.ID)
+
+	commentInDldY := entity.Comment{ID: uuid.New(), DisciplineListDocumentID: dldY.ID, UserID: reviewerOwner.ID}
+	commentInDldX := entity.Comment{ID: uuid.New(), DisciplineListDocumentID: dldX.ID, UserID: reviewerOwner.ID}
+
+	newService := func() *commentService {
+		return &commentService{
+			commentRepository:                newFakeCommentRepository(commentInDldX, commentInDldY),
+			disciplineListDocumentRepository: newFakeDisciplineListDocumentRepository(dldX),
+			userRepository:                   newFakeUserRepository(reviewerOwner),
+		}
+	}
+
+	t.Run("deleting a comment from another discipline list document is rejected even if the user owns it", func(t *testing.T) {
+		err := newService().Delete(context.Background(), reviewerOwner.ID.String(), dldX.ID.String(), commentInDldY.ID.String())
+		assertUnauthorized(t, err)
+	})
+
+	t.Run("deleting a comment from the same discipline list document succeeds", func(t *testing.T) {
+		err := newService().Delete(context.Background(), reviewerOwner.ID.String(), dldX.ID.String(), commentInDldX.ID.String())
+		if err != nil {
+			t.Fatalf("expected delete to succeed, got error: %v", err)
+		}
 	})
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/CRS-Project/crs-backend/internal/dto"
 	"github.com/CRS-Project/crs-backend/internal/entity"
+	"github.com/CRS-Project/crs-backend/internal/pkg/meta"
 	"github.com/CRS-Project/crs-backend/internal/utils"
 	"github.com/google/uuid"
 )
@@ -84,6 +85,78 @@ func TestRegularUserPasswordUpdateRequiresOldPassword(t *testing.T) {
 		t.Fatalf("expected one update, got %d", repo.updateCount)
 	}
 	assertPasswordUpdated(t, repo, user.ID, "OldPass123!", "NewPass123!")
+}
+
+func TestProfileUpdateWithEmptyPasswordFieldDoesNotRequireOldPassword(t *testing.T) {
+	user := entity.User{
+		ID:               uuid.New(),
+		Name:             "Regular User",
+		Email:            "regular@example.com",
+		Password:         mustHashPassword(t, "OldPass123!"),
+		Role:             entity.RoleContractor,
+		Initial:          "RU",
+		Institution:      "Institution",
+		DisciplineNumber: 1,
+		UserDisciplineID: uuid.New(),
+	}
+	service, repo := newUserServiceForUpdateTest(user)
+
+	req := updateUserRequest(user, stringPointer(""), nil)
+	req.Name = "Updated Name"
+	if _, err := service.Update(context.Background(), user.ID.String(), req); err != nil {
+		t.Fatalf("expected profile update with an empty password field to succeed without old_password, got error: %v", err)
+	}
+	if repo.updateCount != 1 {
+		t.Fatalf("expected one update, got %d", repo.updateCount)
+	}
+
+	updated := repo.byID[user.ID.String()]
+	if updated.Name != "Updated Name" {
+		t.Fatalf("expected name to be updated, got %q", updated.Name)
+	}
+	matchedOld, err := utils.CheckPassword(updated.Password, []byte("OldPass123!"))
+	if err != nil || !matchedOld {
+		t.Fatal("expected password to remain unchanged when the password field is an empty string")
+	}
+}
+
+func TestGetAllScopesUsersToOwnPackageExceptForSuperAdmin(t *testing.T) {
+	pkgAID := uuid.New()
+	pkgBID := uuid.New()
+
+	discipline := &entity.UserDiscipline{ID: uuid.New(), Name: "Test Discipline"}
+
+	contractorA := entity.User{ID: uuid.New(), Name: "Contractor A", Role: entity.RoleContractor, PackageID: &pkgAID, UserDiscipline: discipline}
+	reviewerA := entity.User{ID: uuid.New(), Name: "Reviewer A", Role: entity.RoleReviewer, PackageID: &pkgAID, UserDiscipline: discipline}
+	contractorB := entity.User{ID: uuid.New(), Name: "Contractor B", Role: entity.RoleContractor, PackageID: &pkgBID, UserDiscipline: discipline}
+	superAdmin := entity.User{ID: uuid.New(), Name: "Super Admin", Role: entity.RoleSuperAdmin, PackageID: nil, UserDiscipline: discipline}
+
+	service, _ := newUserServiceForUpdateTest(contractorA, reviewerA, contractorB, superAdmin)
+
+	t.Run("a package user only sees users from their own package", func(t *testing.T) {
+		users, _, err := service.GetAll(context.Background(), contractorA.ID.String(), meta.Meta{})
+		if err != nil {
+			t.Fatalf("expected GetAll to succeed, got error: %v", err)
+		}
+		if len(users) != 2 {
+			t.Fatalf("expected 2 users from package A, got %d", len(users))
+		}
+		for _, u := range users {
+			if u.ID == contractorB.ID.String() {
+				t.Fatal("expected a user from another package to not be visible")
+			}
+		}
+	})
+
+	t.Run("super admin sees users from every package", func(t *testing.T) {
+		users, _, err := service.GetAll(context.Background(), superAdmin.ID.String(), meta.Meta{})
+		if err != nil {
+			t.Fatalf("expected GetAll to succeed, got error: %v", err)
+		}
+		if len(users) != 4 {
+			t.Fatalf("expected all 4 users to be visible to super admin, got %d", len(users))
+		}
+	})
 }
 
 func TestSuperAdminPasswordUpdateRules(t *testing.T) {

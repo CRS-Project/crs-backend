@@ -51,7 +51,13 @@ func (c *userController) Create(ctx *gin.Context) {
 }
 
 func (c *userController) GetAll(ctx *gin.Context) {
-	users, metaRes, err := c.userService.GetAll(ctx.Request.Context(), meta.New(ctx))
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get user id", err).Send(ctx)
+		return
+	}
+
+	users, metaRes, err := c.userService.GetAll(ctx.Request.Context(), userId, meta.New(ctx))
 	if err != nil {
 		response.NewFailed("failed get all users", err).Send(ctx)
 		return

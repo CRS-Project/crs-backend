@@ -12,7 +12,7 @@ import (
 type (
 	UserRepository interface {
 		Create(ctx context.Context, tx *gorm.DB, user entity.User, preloads ...string) (entity.User, error)
-		GetAll(ctx context.Context, tx *gorm.DB, metaReq meta.Meta, preloads ...string) ([]entity.User, meta.Meta, error)
+		GetAll(ctx context.Context, tx *gorm.DB, packageId string, metaReq meta.Meta, preloads ...string) ([]entity.User, meta.Meta, error)
 		GetById(ctx context.Context, tx *gorm.DB, userId string, preloads ...string) (entity.User, error)
 		GetByEmail(ctx context.Context, tx *gorm.DB, email string, preloads ...string) (entity.User, error)
 		GetContractorByPackage(ctx context.Context, tx *gorm.DB, packageId string, preloads ...string) (entity.User, error)
@@ -45,7 +45,7 @@ func (r *userRepository) Create(ctx context.Context, tx *gorm.DB, user entity.Us
 	return user, nil
 }
 
-func (r *userRepository) GetAll(ctx context.Context, tx *gorm.DB, metaReq meta.Meta, preloads ...string) ([]entity.User, meta.Meta, error) {
+func (r *userRepository) GetAll(ctx context.Context, tx *gorm.DB, packageId string, metaReq meta.Meta, preloads ...string) ([]entity.User, meta.Meta, error) {
 	if tx == nil {
 		tx = r.db
 	}
@@ -59,6 +59,10 @@ func (r *userRepository) GetAll(ctx context.Context, tx *gorm.DB, metaReq meta.M
 	tx = tx.WithContext(ctx).Model(entity.User{}).
 		Joins("LEFT JOIN packages ON packages.id = users.package_id").
 		Joins("LEFT JOIN user_disciplines ON user_disciplines.id = users.user_discipline_id")
+
+	if packageId != "" {
+		tx = tx.Where("users.package_id = ?", packageId)
+	}
 
 	filterMap := metaReq.SeparateFilter()
 	if find, ok := filterMap["search"]; ok {

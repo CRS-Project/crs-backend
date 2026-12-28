@@ -11,6 +11,7 @@ import (
 	myerror "github.com/CRS-Project/crs-backend/internal/pkg/error"
 	"github.com/CRS-Project/crs-backend/internal/pkg/google/oauth"
 	myjwt "github.com/CRS-Project/crs-backend/internal/pkg/jwt"
+	mylog "github.com/CRS-Project/crs-backend/internal/pkg/logger"
 	"github.com/CRS-Project/crs-backend/internal/utils"
 
 	"net/http"
@@ -82,14 +83,22 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (dto.Logi
 	}, nil
 }
 
+// ForgetPassword always returns nil for an unknown or unverified email, so
+// the response the caller sees cannot be used to enumerate which emails are
+// registered or verified. The real reason (if any) is only logged
+// server-side.
 func (s *authService) ForgetPassword(ctx context.Context, req dto.ForgetPasswordRequest) error {
 	user, err := s.userRepository.GetByEmail(ctx, nil, req.Email)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
 		return err
 	}
 
 	if !user.IsVerified {
-		return errors.New("user not verified")
+		mylog.Errorln("forget password requested for an unverified user:", user.Email)
+		return nil
 	}
 
 	token, err := myjwt.GeneratePasswordResetToken(user.ID.String(), user.Email, myjwt.PasswordResetTokenTTL)

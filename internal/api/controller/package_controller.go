@@ -122,7 +122,13 @@ func (c *packageController) GetByID(ctx *gin.Context) {
 func (c *packageController) GeneratePDF(ctx *gin.Context) {
 	id := ctx.Param("id")
 
-	pdfBuffer, filename, err := c.packageService.GeneratePDF(ctx.Request.Context(), id)
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get user id", err).Send(ctx)
+		return
+	}
+
+	pdfBuffer, filename, err := c.packageService.GeneratePDF(ctx.Request.Context(), userId, id)
 	if err != nil {
 		response.NewFailed("failed generate pdf", err).Send(ctx)
 		return
@@ -136,7 +142,13 @@ func (c *packageController) GeneratePDF(ctx *gin.Context) {
 func (c *packageController) GenerateExcel(ctx *gin.Context) {
 	id := ctx.Param("id")
 
-	excelBuffer, filename, err := c.packageService.GenerateExcel(ctx.Request.Context(), id)
+	userId, err := utils.GetUserIdFromCtx(ctx)
+	if err != nil {
+		response.NewFailed("failed get user id", err).Send(ctx)
+		return
+	}
+
+	excelBuffer, filename, err := c.packageService.GenerateExcel(ctx.Request.Context(), userId, id)
 	if err != nil {
 		response.NewFailed("failed generate excel", err).Send(ctx)
 		return

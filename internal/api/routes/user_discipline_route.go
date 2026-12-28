@@ -9,6 +9,6 @@ import (
 func UserDiscipline(app *gin.Engine, userdisciplinecontroller controller.UserDisciplineController, middleware middleware.Middleware) {
 	routes := app.Group("/api/v1/user-discipline")
 	{
-		routes.GET("", userdisciplinecontroller.GetAll)
+		routes.GET("", middleware.Authenticate(), userdisciplinecontroller.GetAll)
 	}
 }

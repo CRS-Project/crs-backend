@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	myerror "github.com/CRS-Project/crs-backend/internal/pkg/error"
+	mylog "github.com/CRS-Project/crs-backend/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -37,11 +38,16 @@ func NewFailed(msg string, err error, data ...any) Response {
 		StatusCode: http.StatusInternalServerError,
 		Success:    false,
 		Message:    msg,
-		Error:      err.Error(),
+		Error:      myerror.ErrGeneral.Error(),
 	}
 
 	if myErr, ok := err.(myerror.Error); ok {
 		res.StatusCode = myErr.StatusCode
+		res.Error = myErr.Error()
+	} else {
+		// the real error is not safe to expose to the client (it may contain
+		// raw database/internal details); log it server-side instead.
+		mylog.Errorln(err)
 	}
 
 	if len(data) > 0 {

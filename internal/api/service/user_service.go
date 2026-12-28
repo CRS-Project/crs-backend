@@ -17,7 +17,7 @@ import (
 type (
 	UserService interface {
 		Create(ctx context.Context, req dto.CreateUserRequest) (dto.CreateUserResponse, error)
-		GetAll(ctx context.Context, metaReq meta.Meta) ([]dto.UserNonAdminDetailResponse, meta.Meta, error)
+		GetAll(ctx context.Context, userId string, metaReq meta.Meta) ([]dto.UserNonAdminDetailResponse, meta.Meta, error)
 		GetById(ctx context.Context, userId string) (dto.UserNonAdminDetailResponse, error)
 		Update(ctx context.Context, userId string, req dto.UpdateUserRequest) (dto.UserNonAdminDetailResponse, error)
 		Delete(ctx context.Context, userId string) error
@@ -128,8 +128,18 @@ func (s *userService) Create(ctx context.Context, req dto.CreateUserRequest) (dt
 	}, nil
 }
 
-func (s *userService) GetAll(ctx context.Context, metaReq meta.Meta) ([]dto.UserNonAdminDetailResponse, meta.Meta, error) {
-	users, metaRes, err := s.userRepository.GetAll(ctx, nil, metaReq, "UserDiscipline", "Package")
+func (s *userService) GetAll(ctx context.Context, userId string, metaReq meta.Meta) ([]dto.UserNonAdminDetailResponse, meta.Meta, error) {
+	curUser, err := s.userRepository.GetById(ctx, nil, userId)
+	if err != nil {
+		return nil, metaReq, err
+	}
+
+	packageId := ""
+	if curUser.Role != entity.RoleSuperAdmin && curUser.PackageID != nil {
+		packageId = curUser.PackageID.String()
+	}
+
+	users, metaRes, err := s.userRepository.GetAll(ctx, nil, packageId, metaReq, "UserDiscipline", "Package")
 	if err != nil {
 		return nil, metaReq, err
 	}
@@ -207,7 +217,7 @@ func (s *userService) Update(ctx context.Context, userId string, req dto.UpdateU
 		return dto.UserNonAdminDetailResponse{}, myerror.New("role not allowed", http.StatusUnauthorized)
 	}
 
-	if req.Password != nil {
+	if req.Password != nil && *req.Password != "" {
 		if curUser.Role != entity.RoleSuperAdmin && curUser.ID.String() != user.ID.String() {
 			return dto.UserNonAdminDetailResponse{}, myerror.New("role not allowed to change password", http.StatusUnauthorized)
 		}
